@@ -50,9 +50,14 @@ $env:LD13_SKIP_BT_RESET = "1"
 python ld13.py
 ```
 
-O reinício foi testado com mocks; a execução real precisa de validação no Windows. O ZIP do código-fonte inclui esta correção. O EXE publicado anteriormente precisa ser recriado com GERAR_EXE.bat para incorporar a alteração.
+O reinício foi testado com mocks; a execução real precisa de validação no Windows. O ZIP do código-fonte e o executável distribuído na Release v1.0.0 incluem esta correção.
 
 ## Executável para Windows
+
+[Baixe a Release oficial v1.0.0](https://github.com/LucasD1313/LD13-LED-CONTROLLER-V1.0/releases/tag/v1.0.0) ou [baixe diretamente o EXE](https://github.com/LucasD1313/LD13-LED-CONTROLLER-V1.0/releases/download/v1.0.0/LD13.LED.CONTROLLER.exe).
+
+Para compilar a partir do código-fonte:
+
 
 Execute `GERAR_EXE.bat`. O PyInstaller criará `dist/LD13 LED CONTROLLER.exe`.
 O executável resultante não precisará de uma instalação separada do Python.
