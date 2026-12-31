@@ -10,6 +10,7 @@ O projeto permite controlar a fita diretamente pelo computador, dispensando o ap
 - Controle de brilho, estado ligado/desligado e cores favoritas
 - Efeitos arco-íris e respiração com velocidade ajustável
 - Descoberta automática de dispositivos LEDBLE e reconexão
+- Reinício do adaptador Generic Bluetooth Radio na inicialização (com autorização de administrador)
 - Minimização na bandeja e persistência de preferências
 
 ## Requisitos
@@ -37,6 +38,19 @@ Deixe a fita alimentada e desconecte o aplicativo do celular. Caso haja mais de 
 $env:LD13_LED_MAC = "AA:BB:CC:DD:EE:FF"
 python ld13.py
 ```
+
+## Reinício do Bluetooth na inicialização
+
+A versão atual do código reinicia uma vez o adaptador de nome exato **Generic Bluetooth Radio** antes de procurar a fita. O Windows solicita autorização de administrador (UAC) para o PowerShell, e o aplicativo continua sem privilégios elevados. Outros dispositivos Bluetooth, inclusive teclado, mouse e fones, podem ser desconectados temporariamente se utilizarem esse adaptador. Se houver zero ou mais de um adaptador com esse nome, ou se a elevação for recusada, o programa tenta conectar sem reiniciar.
+
+Para iniciar sem o reinício, configure esta variável no PowerShell antes de abrir o programa:
+
+```powershell
+$env:LD13_SKIP_BT_RESET = "1"
+python ld13.py
+```
+
+O reinício foi testado com mocks; a execução real precisa de validação no Windows. O ZIP do código-fonte inclui esta correção. O EXE publicado anteriormente precisa ser recriado com GERAR_EXE.bat para incorporar a alteração.
 
 ## Executável para Windows
 

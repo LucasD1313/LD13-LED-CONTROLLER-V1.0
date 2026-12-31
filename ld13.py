@@ -1,12 +1,15 @@
 """LD13 LED CONTROLLER - Windows Bluetooth RGB controller."""
 from __future__ import annotations
 import asyncio
+import base64
 import colorsys
 import json
 import math
 import os
 from pathlib import Path
 import queue
+import subprocess
+import sys
 import threading
 import time
 import tkinter as tk
@@ -21,6 +24,63 @@ SETTINGS = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "LD13 LED Co
 BG, PANEL, LINE = "#111318", "#1b1e26", "#303441"
 FG, MUTED, ACCENT = "#f4f5f8", "#9da6b8", "#8b69ff"
 DEFAULTS = ["#ff3030", "#ff9b30", "#f4ed42", "#28e786", "#328aff", "#a56bff", "#ffffff"]
+
+# Restart only the adapter used by the original Windows test.
+# The app itself remains unprivileged; Windows asks for UAC consent.
+BLUETOOTH_RESET_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+try {
+    $adapters = @(Get-PnpDevice -Class Bluetooth -PresentOnly |
+        Where-Object { $_.FriendlyName -eq 'Generic Bluetooth Radio' })
+    if ($adapters.Count -ne 1) { exit 2 }
+    $id = $adapters[0].InstanceId
+    try {
+        Disable-PnpDevice -InstanceId $id -Confirm:$false -ErrorAction Stop
+        Start-Sleep -Seconds 5
+    }
+    finally {
+        Enable-PnpDevice -InstanceId $id -Confirm:$false -ErrorAction Stop
+    }
+    Start-Sleep -Seconds 3
+    exit 0
+}
+catch {
+    exit 1
+}
+"""
+
+def reset_bluetooth():
+    """Run one elevated reset at launch, not on each BLE retry."""
+    if sys.platform != "win32" or os.environ.get("LD13_SKIP_BT_RESET") == "1":
+        return "Ignorado", "Reinício automático desativado."
+    powershell = str(Path(os.environ.get("SystemRoot", r"C:\Windows")) /
+                     "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe")
+    payload = base64.b64encode(BLUETOOTH_RESET_SCRIPT.encode("utf-16-le")).decode("ascii")
+    # Fixed script, no interpolated user input. The elevated process restores
+    # the same InstanceId in a finally block, including on a disable error.
+    launcher = (
+        "$ErrorActionPreference = 'Stop'; "
+        "try { $p = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') "
+        "-ArgumentList @('-NoProfile','-NonInteractive','-EncodedCommand','"
+        + payload + "') -Verb RunAs -WindowStyle Hidden -Wait -PassThru; "
+        "exit $p.ExitCode } catch { exit 3 }"
+    )
+    encoded = base64.b64encode(launcher.encode("utf-16-le")).decode("ascii")
+    try:
+        result = subprocess.run(
+            [powershell, "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            check=False,
+        )
+    except OSError:
+        return "Aviso", "Não foi possível iniciar o PowerShell. Tentando conectar normalmente."
+    if result.returncode == 0:
+        return "Reiniciado", "Adaptador reiniciado. Procurando a fita..."
+    if result.returncode == 2:
+        return "Aviso", "Adaptador Generic Bluetooth Radio ausente ou duplicado. Sem reinício."
+    if result.returncode == 3:
+        return "Aviso", "Elevação não concedida ou indisponível. Tentando conectar normalmente."
+    return "Aviso", "Falha no reinício. Verifique se o adaptador Bluetooth está habilitado."
 
 def rgb_packet(rgb):
     return bytes([0x7E,0xFF,0x05,0x03,*[max(0,min(255,round(x))) for x in rgb],0xFF,0xEF])
@@ -98,7 +158,14 @@ class BluetoothWorker:
         except ImportError:
             self.post("Erro","Instale a biblioteca Bleak usando INICIAR.bat.")
             return
-        asyncio.run(self.loop(BleakClient, BleakScanner))
+        if sys.platform == "win32" and os.environ.get("LD13_SKIP_BT_RESET") != "1":
+            self.post("Reiniciando Bluetooth", "Autorize o PowerShell como administrador no aviso do Windows.")
+            status, detail = reset_bluetooth()
+            self.post(status, detail)
+            if status == "Aviso":
+                self.stop.wait(2)
+        if not self.stop.is_set():
+            asyncio.run(self.loop(BleakClient, BleakScanner))
 
     async def loop(self,client_type,scanner=None):
         retry=1
@@ -430,7 +497,7 @@ class App:
                 e=self.events.get_nowait()
                 if e[0]=="ble":
                     _,self.status,detail=e
-                    color="#41dd94" if self.status=="Conectado" else "#ffb75d" if self.status in ("Conectando","Reconectando") else MUTED
+                    color="#41dd94" if self.status=="Conectado" else "#ffb75d" if self.status in ("Conectando","Reconectando","Reiniciando Bluetooth","Aviso") else MUTED
                     self.status_label.configure(text="●  "+self.status,fg=color)
                     self.detail.configure(text=detail or MAC or "Busca automática de LEDBLE")
                     self.disconnect_btn.configure(text="Desconectar" if self.worker.snapshot()[0] else "Conectar")
